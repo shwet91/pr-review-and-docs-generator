@@ -155,7 +155,6 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
               <p className="flex items-center gap-1.5 text-xs text-[#3fb950]"><span className="h-1.5 w-1.5 rounded-full bg-current" />GitHub connected</p>
             </div>
           </div>
-          <LogoutButton className={`mt-4 w-full ${logoutClass}`} />
         </div>
       </aside>
 
@@ -174,8 +173,7 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
           <button className="hidden whitespace-nowrap rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2ea043] sm:block">
             Import repository
           </button>
-          {/* Sidebar is hidden below lg, so show logout in the top bar there */}
-          <LogoutButton className={`shrink-0 lg:hidden ${logoutClass}`} />
+          <LogoutButton className={`shrink-0 ${logoutClass}`} />
         </header>
 
         <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">

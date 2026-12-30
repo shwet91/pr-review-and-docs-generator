@@ -1,12 +1,14 @@
 // src/app/page.tsx
 // Landing page with a GitHub-style dark theme. Tailwind + next/font only, no extra dependencies.
-// Replace "Commitly" with your product name and update the /login and /signup routes as needed.
 //
 // Palette (GitHub dark):
 //   canvas #0d1117 · inset #010409 · surface #161b22 · border #30363d
 //   text #e6edf3 · muted #8b949e · link #58a6ff · primary #238636 · accent #1f6feb
 
 import Link from "next/link";
+import { Suspense } from "react";
+import LogoutButton from "@/components/auth/Logout-Button";
+import { getSession } from "@/lib/require-auth";
 import { Bricolage_Grotesque, Inter, JetBrains_Mono } from "next/font/google";
 
 const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", weight: ["500", "700"] });
@@ -44,6 +46,39 @@ function DiffLine({ kind, children }: { kind: "add" | "del" | "ctx"; children: R
   );
 }
 
+async function AccountNavigation() {
+  const session = await getSession();
+  const buttonClass = "rounded-md border border-[#30363d] bg-[#21262d] px-4 py-1.5 font-medium transition hover:border-[#8b949e] hover:bg-[#30363d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff]";
+
+  if (session) {
+    return (
+      <>
+        <Link href="/dashboard" className={buttonClass}>Dashboard</Link>
+        <LogoutButton className="text-[#c9d1d9] hover:text-white" />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Link href="/sign-in" className="text-[#c9d1d9] hover:text-white">Log in</Link>
+      <Link href="/sign-up" className={buttonClass}>Sign up</Link>
+    </>
+  );
+}
+
+async function AccountLink({ className, signUp = false }: { className: string; signUp?: boolean }) {
+  const session = await getSession();
+  if (session) {
+    return <Link href="/dashboard" className={className}>Dashboard</Link>;
+  }
+  return (
+    <Link href={signUp ? "/sign-up" : "/sign-in"} className={className}>
+      {signUp ? "Connect GitHub" : "Log in"}
+    </Link>
+  );
+}
+
 export default function LandingPage() {
   return (
     <div className={`${display.variable} ${sans.variable} ${mono.variable} min-h-screen bg-[#0d1117] font-[family-name:var(--font-sans)] text-[#e6edf3] antialiased`}>
@@ -57,14 +92,13 @@ export default function LandingPage() {
           <Link href="/" className="font-[family-name:var(--font-display)] text-xl font-bold tracking-tight">
             {BRAND}
           </Link>
-          <nav aria-label="Primary" className="flex items-center gap-6 text-sm">
+          <nav aria-label="Primary" className="flex items-center gap-3 text-sm sm:gap-6">
             <a href="#how-it-works" className="hidden text-[#c9d1d9] hover:text-white sm:inline">How it works</a>
             <a href="#two-docs" className="hidden text-[#c9d1d9] hover:text-white sm:inline">What you get</a>
             <a href="#faq" className="hidden text-[#c9d1d9] hover:text-white sm:inline">FAQ</a>
-            <Link href="/sign-in" className="text-[#c9d1d9] hover:text-white">Log in</Link>
-            <Link href="/sign-up" className="rounded-md border border-[#30363d] bg-[#21262d] px-4 py-1.5 font-medium transition hover:border-[#8b949e] hover:bg-[#30363d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff]">
-              Sign up
-            </Link>
+            <Suspense fallback={null}>
+              <AccountNavigation />
+            </Suspense>
           </nav>
         </div>
       </header>
@@ -80,9 +114,9 @@ export default function LandingPage() {
               Connect your GitHub repositories and {BRAND} writes up each commit as it’s pushed, then keeps one living document that describes how your project works today.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link href="/signup" className="rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-6 py-3 font-medium text-white transition hover:bg-[#2ea043] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff]">
-                Connect GitHub
-              </Link>
+              <Suspense fallback={null}>
+                <AccountLink signUp className="rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-6 py-3 font-medium text-white transition hover:bg-[#2ea043] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff]" />
+              </Suspense>
               <a href="#how-it-works" className="px-2 py-3 font-medium text-[#58a6ff] underline-offset-4 hover:underline">
                 See how it works
               </a>
@@ -228,9 +262,9 @@ export default function LandingPage() {
               Your next commit can document itself.
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-[#9da7b3]">Import a repository and read its first master document in minutes.</p>
-            <Link href="/signup" className="mt-8 inline-block rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-6 py-3 font-medium text-white transition hover:bg-[#2ea043] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff]">
-              Connect GitHub
-            </Link>
+            <Suspense fallback={null}>
+              <AccountLink signUp className="mt-8 inline-block rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-6 py-3 font-medium text-white transition hover:bg-[#2ea043] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff]" />
+            </Suspense>
           </div>
         </section>
       </main>
@@ -241,7 +275,9 @@ export default function LandingPage() {
           <nav aria-label="Footer" className="flex gap-6">
             <Link href="/privacy" className="hover:text-[#58a6ff]">Privacy</Link>
             <Link href="/terms" className="hover:text-[#58a6ff]">Terms</Link>
-            <Link href="/login" className="hover:text-[#58a6ff]">Log in</Link>
+            <Suspense fallback={null}>
+              <AccountLink className="hover:text-[#58a6ff]" />
+            </Suspense>
           </nav>
         </div>
       </footer>

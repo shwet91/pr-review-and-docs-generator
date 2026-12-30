@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "PR Review and Docs Generator"
     log_level: str = "INFO"
     database_url: str | None = None
+    better_auth_url: str = "http://localhost:3000"
 
 
 settings = Settings()
