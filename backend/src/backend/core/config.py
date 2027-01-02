@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
     github_client_id: str = ""
     github_client_secret: str = ""
+    github_private_key_path: str = ""
     github_app_slug: str = "pr-reviewer-and-doc-generator"
 
 

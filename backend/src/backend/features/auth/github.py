@@ -1,3 +1,6 @@
+import asyncio
+import base64
+import json
 import logging
 import secrets
 import time
@@ -31,7 +34,11 @@ class GithubRoute(APIRoute):
             try:
                 return await handler(request)
             except HTTPException as exc:
-                if exc.status_code != 401 or request.url.path.endswith("/status"):
+                if (
+                    exc.status_code != 401
+                    or request.method != "GET"
+                    or request.url.path.endswith("/status")
+                ):
                     raise
                 url = f"{origin}{request.url.path}"
                 if request.url.path.endswith("/callback"):
@@ -74,6 +81,84 @@ async def status(account: Account, db: Database):
             for project in projects
         ],
     }
+
+
+async def uninstall_personal_app(github_id: int):
+    if not settings.github_private_key_path:
+        raise HTTPException(503, "GitHub App private key missing")
+
+    def encode(data: bytes):
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+    now = int(time.time())
+    claims = {"iss": settings.github_client_id, "iat": now - 60, "exp": now + 300}
+    message = (
+        encode(b'{"alg":"RS256","typ":"JWT"}')
+        + b"."
+        + encode(json.dumps(claims).encode())
+    )
+    signer = await asyncio.create_subprocess_exec(
+        "openssl",
+        "dgst",
+        "-sha256",
+        "-sign",
+        settings.github_private_key_path,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    signature, _ = await signer.communicate(message)
+    if signer.returncode:
+        raise HTTPException(503, "GitHub App signing failed")
+    token = (message + b"." + encode(signature)).decode()
+    async with httpx.AsyncClient(
+        base_url="https://api.github.com",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+        },
+        timeout=httpx.Timeout(15, connect=35),
+    ) as client:
+        page = 1
+        while True:
+            response = await client.get(
+                "/app/installations", params={"per_page": 100, "page": page}
+            )
+            response.raise_for_status()
+            for installation in response.json():
+                if (
+                    installation["target_type"] == "User"
+                    and installation["target_id"] == github_id
+                ):
+                    installation_id = int(installation["id"])
+                    result = await client.delete(
+                        f"/app/installations/{installation_id}"
+                    )
+                    if result.status_code != 204:
+                        raise HTTPException(502, "GitHub uninstall failed")
+                    return
+            if "next" not in response.links:
+                return
+            page += 1
+
+
+@router.post("/disconnect")
+async def disconnect(account: Account, db: Database, request: Request):
+    if request.headers.get("origin") != origin:
+        raise HTTPException(403, "Invalid origin")
+    await db.execute(delete(GithubState).where(GithubState.account_id == account.id))
+    user = await db.scalar(
+        select(User).where(User.account_id == account.id).with_for_update()
+    )
+    if user:
+        try:
+            await uninstall_personal_app(user.github_id)
+        except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(502, "GitHub uninstall failed") from exc
+        await clear_installations(db, user)
+        user.account_id = None
+    await db.commit()
+    return RedirectResponse(f"{origin}/dashboard", status_code=303)
 
 
 async def new_state(account: Account, db: Database, *, installing: bool = False):
@@ -170,6 +255,14 @@ async def fetch_github(code: str):
     return int(profile["id"]), profile["login"], repos
 
 
+async def clear_installations(db: AsyncSession, user: User):
+    await db.execute(
+        delete(ProjectMember).where(
+            ProjectMember.user_id == user.id, ProjectMember.installation_id.is_not(None)
+        )
+    )
+
+
 async def save_connection(
     db: Database, account_id: str, github_id: int, login: str, repos: dict
 ):
@@ -184,11 +277,7 @@ async def save_connection(
     user.account_id = account_id
     user.login = login
     await db.flush()
-    await db.execute(
-        delete(ProjectMember).where(
-            ProjectMember.user_id == user.id, ProjectMember.installation_id.is_not(None)
-        )
-    )
+    await clear_installations(db, user)
     for batch in batched(sorted(repos.items()), 500):
         project = insert(Project).values(
             [

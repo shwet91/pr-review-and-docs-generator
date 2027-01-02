@@ -48,6 +48,7 @@ const errors: Record<string, string> = {
   authorization: "GitHub rejected the authorization code. Start a new connection from this dashboard.",
   network: "The backend could not reach GitHub. Check its network connection and retry.",
   invalidResponse: "GitHub returned an unexpected response. Please retry the connection.",
+  disconnectFailed: "Could not complete the GitHub uninstall and disconnect. Please retry.",
   failed: "The app couldn’t complete the GitHub request. Please try again.",
 };
 
@@ -207,6 +208,22 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
               {github?.login ? "Sync GitHub" : "Connect GitHub"}
             </button>
           </form>
+          {github?.login && (
+            <form
+              action="/auth/github/disconnect"
+              method="post"
+              className="shrink-0"
+              onSubmit={(event) => {
+                if (!window.confirm(`Uninstall this app from @${github.login} on GitHub and disconnect your account? This removes access to all repositories in your personal installation.`)) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              <button type="submit" className="cursor-pointer rounded-md border border-[#30363d] px-3 py-1.5 text-sm text-[#ff7b72] hover:bg-[#21262d]">
+                Disconnect GitHub
+              </button>
+            </form>
+          )}
           <LogoutButton className={`shrink-0 ${logoutClass}`} />
         </header>
 
