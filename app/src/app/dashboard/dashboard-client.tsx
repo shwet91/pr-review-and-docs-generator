@@ -2,11 +2,12 @@
 
 // src/app/dashboard/dashboard-client.tsx
 // Client half of the dashboard. page.tsx (a Server Component) checks the session with requireAuth()
-// and passes the signed-in user's name in as a prop. All dashboard data below is still mock data.
-// Working interactions: repository filter, status filter, and the Retry button on failed jobs.
+// and passes the signed-in user's name in as a prop. Commit and job data is still mocked.
+// Working interactions: status filter, and the Retry button on failed jobs.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import LogoutButton from "@/components/auth/Logout-Button";
 import { Bricolage_Grotesque, Inter, JetBrains_Mono } from "next/font/google";
 
@@ -33,22 +34,31 @@ type CommitDoc = {
   status: Status;
 };
 
-type Repo = {
-  name: string;
-  description: string;
-  branch: string;
-  lang: string;
-  langColor: string;
-  monitoring: boolean;
-  docs: number;
+type GithubConnection = {
+  login: string | null;
+  repositories: { name: string; branch: string }[];
 };
 
-const repos: Repo[] = [
-  { name: "acme/web-app", description: "Customer-facing Next.js app", branch: "main", lang: "TypeScript", langColor: "#3178c6", monitoring: true, docs: 128 },
-  { name: "acme/billing-api", description: "Payments and invoicing service", branch: "main", lang: "Go", langColor: "#00add8", monitoring: true, docs: 74 },
-  { name: "acme/ml-pipeline", description: "Training and evaluation jobs", branch: "develop", lang: "Python", langColor: "#3572a5", monitoring: true, docs: 41 },
-  { name: "acme/design-system", description: "Shared React components", branch: "main", lang: "TypeScript", langColor: "#3178c6", monitoring: false, docs: 19 },
-];
+const errors: Record<string, string> = {
+  expired: "This connection link expired. Please try again.",
+  cancelled: "GitHub authorization was cancelled or is awaiting approval.",
+  conflict: "This GitHub account or your profile already has a different connection.",
+  callbackMismatch: "Set the GitHub App callback URL to /auth/github/callback on this site's origin, then reconnect.",
+  credentials: "GitHub rejected the app credentials. Check the backend GitHub client ID and secret.",
+  authorization: "GitHub rejected the authorization code. Start a new connection from this dashboard.",
+  network: "The backend could not reach GitHub. Check its network connection and retry.",
+  invalidResponse: "GitHub returned an unexpected response. Please retry the connection.",
+  failed: "The app couldn’t complete the GitHub request. Please try again.",
+};
+
+function githubMessage(result: string | null) {
+  if (!result) return "";
+  const missing = result.match(/^missing_(\w+)$/);
+  if (missing) return `GitHub’s response was missing the ${missing[1]} field.`;
+  const failure = result.match(/^(access_token|user|installations|repositories)_(\d{3})$/);
+  if (failure) return `GitHub returned HTTP ${failure[2]} while loading ${failure[1]}.`;
+  return Object.hasOwn(errors, result) ? errors[result] : "";
+}
 
 const initialCommits: CommitDoc[] = [
   { sha: "a81f92c", repo: "acme/web-app", title: "Users can now log in securely", summary: "Login checks the password against the stored hash and starts a session only on a match. Protected routes can rely on it.", author: "priya", when: "4 min ago", files: 3, status: "completed" },
@@ -107,9 +117,29 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
   const [repoFilter, setRepoFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<Status | "all">("all");
   const [commits, setCommits] = useState(initialCommits);
-  const [monitoring, setMonitoring] = useState<Record<string, boolean>>(
-    Object.fromEntries(repos.map((r) => [r.name, r.monitoring]))
-  );
+  const [github, setGithub] = useState<GithubConnection>();
+  const searchParams = useSearchParams();
+  const [message, setMessage] = useState(() => githubMessage(searchParams.get("github")));
+  const repos = github?.repositories ?? [];
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("github")) {
+      url.searchParams.delete("github");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    const controller = new AbortController();
+    fetch("/auth/github/status", { cache: "no-store", signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("GitHub status unavailable");
+        return response.json();
+      })
+      .then(setGithub)
+      .catch(() => {
+        if (!controller.signal.aborted) setMessage("Could not load GitHub connection. Refresh to retry.");
+      });
+    return () => controller.abort();
+  }, []);
 
   const visible = commits.filter(
     (c) => (repoFilter === "all" || c.repo === repoFilter) && (statusFilter === "all" || c.status === statusFilter)
@@ -152,7 +182,9 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
             <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-[#1f6feb] text-sm font-bold">{initial}</span>
             <div className="min-w-0 text-sm">
               <p className="truncate font-medium">{displayName}</p>
-              <p className="flex items-center gap-1.5 text-xs text-[#3fb950]"><span className="h-1.5 w-1.5 rounded-full bg-current" />GitHub connected</p>
+              <p className="truncate text-xs text-[#9da7b3]">
+                {github?.login ? `GitHub · @${github.login}` : github ? "GitHub disconnected" : "GitHub"}
+              </p>
             </div>
           </div>
         </div>
@@ -170,9 +202,11 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
               className="w-full rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-1.5 text-sm placeholder:text-[#6e7681] focus:border-[#1f6feb] focus:outline-none focus:ring-1 focus:ring-[#1f6feb]"
             />
           </label>
-          <button className="hidden whitespace-nowrap rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2ea043] sm:block">
-            Import repository
-          </button>
+          <form action="/auth/github/connect" method="get" className="shrink-0">
+            <button type="submit" className="cursor-pointer rounded-md bg-[#238636] px-3 py-2 text-sm font-medium text-white hover:bg-[#2ea043]">
+              {github?.login ? "Sync GitHub" : "Connect GitHub"}
+            </button>
+          </form>
           <LogoutButton className={`shrink-0 ${logoutClass}`} />
         </header>
 
@@ -182,9 +216,11 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
             <p className="mt-1 text-[#9da7b3]">Welcome back, {firstName}. Here’s what changed across your repositories.</p>
           </div>
 
+          {message && <p role="alert" className="text-sm text-[#ffb4ac]">{message}</p>}
+
           {/* Stats */}
           <section aria-label="Summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Stat label="Repositories monitored" value={String(Object.values(monitoring).filter(Boolean).length)} note={`of ${repos.length} imported`} />
+            <Stat label="Linked repositories" value={github ? String(repos.length) : "—"} note={github?.login ? `@${github.login}` : "GitHub"} />
             <Stat label="Docs generated this week" value="47" note="12 more than last week" tone="text-[#3fb950]" />
             <Stat label="Jobs processing" value={String(commits.filter((c) => c.status === "processing").length)} note="Usually under 30 seconds" tone="text-[#58a6ff]" />
             <Stat label="Failed jobs" value={String(failed.length)} note={failed.length ? "Needs your attention" : "All clear"} tone={failed.length ? "text-[#f85149]" : "text-[#e6edf3]"} />
@@ -248,28 +284,15 @@ export default function DashboardClient({ userName }: DashboardClientProps) {
               <section aria-labelledby="repos-title">
                 <h2 id="repos-title" className="font-[family-name:var(--font-display)] text-xl font-bold">Repositories</h2>
                 <ul className="mt-4 divide-y divide-[#30363d] overflow-hidden rounded-md border border-[#30363d] bg-[#161b22]">
-                  {repos.map((r) => (
-                    <li key={r.name} className="flex items-center justify-between gap-3 p-4">
-                      <div className="min-w-0">
-                        <a href="#" className="block truncate font-medium text-[#58a6ff] hover:underline">{r.name}</a>
-                        <p className="mt-0.5 truncate text-xs text-[#8b949e]">{r.description}</p>
-                        <p className="mt-2 flex items-center gap-3 text-xs text-[#8b949e]">
-                          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: r.langColor }} />{r.lang}</span>
-                          <span className="font-[family-name:var(--font-mono)]">{r.branch}</span>
-                          <span>{r.docs} docs</span>
-                        </p>
-                      </div>
-                      <button
-                        role="switch"
-                        aria-checked={monitoring[r.name]}
-                        aria-label={`Monitoring for ${r.name}`}
-                        onClick={() => setMonitoring((m) => ({ ...m, [r.name]: !m[r.name] }))}
-                        className={`relative h-6 w-11 shrink-0 rounded-full border transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58a6ff] ${
-                          monitoring[r.name] ? "border-[#238636] bg-[#238636]" : "border-[#30363d] bg-[#21262d]"
-                        }`}
-                      >
-                        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${monitoring[r.name] ? "left-[22px]" : "left-0.5"}`} />
-                      </button>
+                  {github && repos.length === 0 && (
+                    <li className="p-4 text-sm text-[#9da7b3]">
+                      {github.login ? "No repositories available. Check your GitHub installation and sync again." : "Connect GitHub to select repositories."}
+                    </li>
+                  )}
+                  {repos.map((repo) => (
+                    <li key={repo.name} className="p-4">
+                      <a href={`https://github.com/${repo.name}`} className="block truncate font-medium text-[#58a6ff] hover:underline">{repo.name}</a>
+                      <p className="mt-1 text-xs text-[#8b949e]">{repo.branch}</p>
                     </li>
                   ))}
                 </ul>

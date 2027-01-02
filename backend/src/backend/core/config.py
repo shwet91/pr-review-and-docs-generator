@@ -9,5 +9,9 @@ class Settings(BaseSettings):
     database_url: str | None = None
     better_auth_url: str = "http://localhost:3000"
 
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_app_slug: str = "pr-reviewer-and-doc-generator"
+
 
 settings = Settings()

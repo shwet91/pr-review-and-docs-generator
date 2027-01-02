@@ -10,3 +10,12 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     github_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     login: Mapped[str]
+    account_id: Mapped[str | None] = mapped_column(unique=True)
+
+
+class GithubState(Base):
+    __tablename__ = "github_states"
+
+    state: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str]
+    expires: Mapped[int] = mapped_column(BigInteger)
